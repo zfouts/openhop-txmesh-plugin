@@ -25,9 +25,11 @@ from openhop_txmesh.format import (
     clamp_text,
     contact_type,
     fleet_prefix,
+    decode_frame_header,
     hops_fields,
     most_recent,
     normalise_advert,
+    packet_hash,
     parse_send_topic,
     pk8,
     resolve_channel,
@@ -413,3 +415,44 @@ def test_channel_hash_matches_openhop_core():
     pkt = PacketBuilder.create_group_datagram("#bot", None, "hi", "me", channels)
     pkt = pkt[0] if isinstance(pkt, tuple) else pkt
     assert pkt.payload[0] == channel_hash_byte(hashtag_secret("#bot"))
+
+
+# ---------------------------------------------------------------- packet hash
+
+# One Public channel message (SR-Qi2, 2026-09-19) as two observers heard it,
+# over 10 and over 12 two-byte hops. meshtexas.org stamped both copies with
+# the same hash, 35FFBB27814CF0EF, and txme.sh computes it from the bytes.
+PUBLIC_10HOP = bytes.fromhex(
+    "154A15D5B00BA3DD292E331A13820DF181E6A300A85311193772D0C8C71A524B61F9CC87"
+    "F2CDEDB695A349AB70C8402D60FC30DC780A1250388DCBF4D519CCEDE6CC4035946E919E"
+    "BEDC3CD047F05552CE896E9895F821A377")
+PUBLIC_12HOP = bytes.fromhex(
+    "154C15D5B00BA3DD292E331A13820DF181E6A300D1A99DC5A7C311193772D0C8C71A524B"
+    "61F9CC87F2CDEDB695A349AB70C8402D60FC30DC780A1250388DCBF4D519CCEDE6CC4035"
+    "946E919EBEDC3CD047F05552CE896E9895F821A377")
+
+
+def test_packet_hash_matches_the_brokers_and_ignores_the_path():
+    for raw in (PUBLIC_10HOP, PUBLIC_12HOP):
+        assert packet_hash(decode_frame_header(raw)) == "35ffbb27814cf0ef"
+
+
+def test_a_trace_packet_hash_includes_its_path_len():
+    """Packet::calculatePacketHash hashes a TRACE's path_len too, as the
+    uint16 the firmware keeps it in; every other type ignores the path."""
+    import hashlib
+
+    payload = bytes(range(9))
+    trace = decode_frame_header(bytes([0x26, 0x01, 0xAB]) + payload)
+    assert packet_hash(trace) == hashlib.sha256(b"\x09\x01\x00" + payload).digest()[:8].hex()
+    assert packet_hash(trace) != packet_hash(decode_frame_header(bytes([0x26, 0x00]) + payload))
+    assert packet_hash(decode_frame_header(bytes([0x15, 0x01, 0xAB]) + payload)) == packet_hash(
+        decode_frame_header(bytes([0x15, 0x00]) + payload)
+    )
+
+
+def test_channel_message_carries_the_packet_hash_when_given():
+    msg = build_channel_message({"message_text": "a: b", "channel_name": "Public",
+                                 "packet_hash": "35ffbb27814cf0ef"})
+    assert msg["hash"] == "35ffbb27814cf0ef"
+    assert "hash" not in build_channel_message({"message_text": "a: b"})

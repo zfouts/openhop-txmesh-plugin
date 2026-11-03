@@ -417,7 +417,29 @@ def test_channel_message_without_a_matching_frame_keeps_hops_n_only(pub):
     msg = [p for t, p, _ in published if t == "msg/channel"][-1]
     assert msg["hops_n"] == 2
     assert "hops" not in msg
+    assert "hash" not in msg  # no frame, no packet to name
     assert len(publisher._text_frames) == 3
+
+
+def test_channel_message_carries_the_packet_hash_of_its_frame(pub):
+    """txme.sh stores this message and the same frame's raw copy on `packets`
+    as one row, keyed (gateway, hash, hops), so both must come from the frame
+    the message was paired with. A real captured Public frame and the hash
+    meshtexas.org computed for it."""
+    from tests.test_format import PUBLIC_10HOP
+
+    publisher, client, published = pub
+    public = {"idx": 0, "name": "Public", "secret": "8b3387e9c5cdea6ac9e5edbaa115cd72"}
+    publisher.config = {**publisher.config, "channels": [public]}
+    asyncio.run(publisher.on_companion_connected())
+    text = "SR-Qi2: seems anyone running core scope has that issue"
+    asyncio.run(publisher.on_raw_frame(PUBLIC_10HOP, 1.0, -108))
+    asyncio.run(
+        publisher.on_message(Message(text=text, timestamp=1789827409, snr=1.0, path_len=0x4A, channel_idx=0))
+    )
+    msg = [p for t, p, _ in published if t == "msg/channel"][-1]
+    assert msg["hash"] == "35ffbb27814cf0ef"
+    assert (msg["hops_n"], msg["hops"]) == (10, PUBLIC_10HOP[2:22].hex())
 
 
 def test_oldest_matching_frame_wins_and_relay_copies_stay(pub):

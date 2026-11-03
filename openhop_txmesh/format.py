@@ -28,6 +28,7 @@ Two conventions from §4 are load-bearing and enforced throughout:
 
 from __future__ import annotations
 
+import hashlib
 import time
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
@@ -368,6 +369,11 @@ def build_channel_message(
     Sourced from ``MeshEvents.NEW_CHANNEL_MESSAGE``. Per §5.5 the sender is
     embedded in ``text`` as ``<sender>: <message>`` (the on-air group-message
     format), so it is reassembled here when the handler split it out.
+
+    ``hash`` is the packet hash of the logged frame the message was paired
+    with, the same frame ``hops`` comes from, so a collector that also takes
+    ``packets`` can tell this message and that frame's raw copy are one
+    hearing. Omitted when no frame was paired.
     """
     now = int(rx_ts if rx_ts is not None else time.time())
     net = event.get("network_info") or {}
@@ -387,6 +393,7 @@ def build_channel_message(
             "sender_ts": sender_ts,
             "rx_ts": now,
             "skew_s": (now - sender_ts) if sender_ts else None,
+            "hash": event.get("packet_hash"),
         }
     )
 
@@ -589,6 +596,7 @@ def hashtag_secret(name: str) -> bytes:
 _PAYLOAD_TYPE_ADVERT = 4
 PAYLOAD_TYPE_TXT_MSG = 2
 PAYLOAD_TYPE_GRP_TXT = 5
+_PAYLOAD_TYPE_TRACE = 9
 
 # Header bits[1:0]. The two TRANSPORT_* routes carry 4 bytes of transport
 # codes between the header and path_len; the others do not.
@@ -635,6 +643,23 @@ def decode_frame_header(raw: bytes) -> Optional[Dict[str, Any]]:
         "path": bytes(raw[start:end]),
         "payload": bytes(raw[end:]),
     }
+
+
+def packet_hash(hdr: Mapping[str, Any]) -> str:
+    """A frame's packet hash, from :func:`decode_frame_header`'s fields.
+
+    Mirrors the firmware's ``Packet::calculatePacketHash``: SHA-256 over the
+    payload type and the payload, first 8 bytes as hex, and for a TRACE its
+    ``path_len`` too, as the uint16 the firmware keeps it in. The path is not
+    hashed, so every relay copy of one transmission shares the value. It is
+    the ``hash`` community brokers stamp on a packet, and the one txme.sh
+    computes from the raw frame on ``packets``.
+    """
+    h = hashlib.sha256(bytes([hdr["payload_type"]]))
+    if hdr["payload_type"] == _PAYLOAD_TYPE_TRACE:
+        h.update(int(hdr["path_len"]).to_bytes(2, "little"))
+    h.update(hdr["payload"])
+    return h.digest()[:8].hex()
 
 
 def channel_hash_byte(secret: bytes) -> int:

@@ -48,6 +48,7 @@ from .format import (
     build_heard,
     channel_hash_byte,
     decode_frame_header,
+    packet_hash,
     PAYLOAD_TYPE_GRP_TXT,
     PAYLOAD_TYPE_TXT_MSG,
     CIPHER_MAC,
@@ -264,6 +265,7 @@ class ObserverPublisher:
                 "network_info": {"snr": msg.snr if msg.snr else None},
                 "path": frame["path"] if frame else None,
                 "hash_size": frame["hash_size"] if frame else None,
+                "packet_hash": frame["hash"] if frame else None,
             }
             if msg.channel_idx is None:
                 event["contact_name"] = self._contact_name(msg.sender_prefix)
@@ -300,6 +302,7 @@ class ObserverPublisher:
                 "path_len": hdr["path_len"],
                 "path": hdr["path"],
                 "hash_size": hdr["hash_size"],
+                "hash": packet_hash(hdr),
                 "lead": bytes(payload[:lead]),
                 "cipher_len": len(payload) - lead - CIPHER_MAC,
                 "snr": snr,
