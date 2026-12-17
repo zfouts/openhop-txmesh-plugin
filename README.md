@@ -211,3 +211,7 @@ taken from `openhop_core`'s own encoder rather than inferred.
 
 Verified against an existing observer already publishing to the same broker:
 identical schemas on `status`, `contact/` and `heard/`.
+
+## Support
+
+If this plugin is useful to you, you can [buy me a coffee](https://buymeacoffee.com/zfouts).
